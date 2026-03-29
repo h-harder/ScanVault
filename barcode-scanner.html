@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ScanVault</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --surface2: #1c1c27;
+    --accent: #00ff88;
+    --accent2: #0066ff;
+    --danger: #ff3355;
+    --text: #e8e8f0;
+    --muted: #5a5a72;
+    --border: #2a2a3a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* Header */
+  header {
+    padding: 20px 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .logo {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: var(--text);
+  }
+  .logo span { color: var(--accent); }
+
+  .count-badge {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 20px;
+  }
+  .count-badge b { color: var(--accent); }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    margin: 20px 20px 0;
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 4px;
+    gap: 4px;
+  }
+  .tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: var(--muted);
+    border: none;
+    background: none;
+    letter-spacing: 0.3px;
+  }
+  .tab.active {
+    background: var(--surface2);
+    color: var(--accent);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+
+  /* Pages */
+  .page { display: none; flex-direction: column; flex: 1; padding: 16px 20px 100px; }
+  .page.active { display: flex; }
+
+  /* Scanner page */
+  .scanner-wrap {
+    position: relative;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #000;
+    aspect-ratio: 4/3;
+    width: 100%;
+  }
+
+  #interactive {
+    width: 100%;
+    height: 100%;
+  }
+  #interactive video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  #interactive canvas { display: none; }
+
+  .scan-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .scan-frame {
+    width: 70%;
+    aspect-ratio: 3/1.2;
+    position: relative;
+  }
+  .scan-frame::before, .scan-frame::after,
+  .scan-frame .corner-bl, .scan-frame .corner-br {
+    content: '';
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-color: var(--accent);
+    border-style: solid;
+  }
+  .scan-frame::before { top: 0; left: 0; border-width: 3px 0 0 3px; border-radius: 4px 0 0 0; }
+  .scan-frame::after  { top: 0; right: 0; border-width: 3px 3px 0 0; border-radius: 0 4px 0 0; }
+  .scan-frame .corner-bl { bottom: 0; left: 0; border-width: 0 0 3px 3px; border-radius: 0 0 0 4px; }
+  .scan-frame .corner-br { bottom: 0; right: 0; border-width: 0 3px 3px 0; border-radius: 0 0 4px 0; }
+
+  .scan-line {
+    position: absolute;
+    left: 5%;
+    right: 5%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: scanline 2s ease-in-out infinite;
+    top: 10%;
+  }
+
+  @keyframes scanline {
+    0% { top: 10%; opacity: 1; }
+    50% { top: 85%; opacity: 1; }
+    100% { top: 10%; opacity: 1; }
+  }
+
+  .scanner-status {
+    position: absolute;
+    bottom: 12px;
+    left: 0; right: 0;
+    text-align: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: rgba(255,255,255,0.5);
+  }
+
+  /* Flash success */
+  .flash {
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    border-radius: 20px;
+    transition: opacity 0.1s;
+  }
+  .flash.show { opacity: 0.25; }
+
+  /* Start button */
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px 20px;
+    border-radius: 14px;
+    font-family: 'Syne', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    border: none;
+    transition: all 0.2s;
+    letter-spacing: 0.3px;
+  }
+  .btn-accent {
+    background: var(--accent);
+    color: #000;
+    width: 100%;
+    margin-top: 14px;
+  }
+  .btn-accent:active { transform: scale(0.97); }
+  .btn-accent.scanning {
+    background: var(--danger);
+    color: #fff;
+  }
+
+  /* Result toast */
+  .toast {
+    position: fixed;
+    bottom: 90px;
+    left: 20px; right: 20px;
+    background: var(--surface2);
+    border: 1px solid var(--accent);
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 100;
+    transform: translateY(20px);
+    opacity: 0;
+    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    pointer-events: none;
+  }
+  .toast.show {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: all;
+  }
+  .toast-label { font-size: 10px; color: var(--accent); font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+  .toast-code { font-family: 'Space Mono', monospace; font-size: 15px; color: var(--text); margin-top: 2px; }
+  .toast-type { font-size: 10px; color: var(--muted); }
+  .toast-save {
+    background: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: 9px;
+    padding: 8px 14px;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .toast-save:active { transform: scale(0.95); }
+
+  /* Manual entry */
+  .manual-section {
+    margin-top: 20px;
+    background: var(--surface);
+    border-radius: 16px;
+    padding: 16px;
+    border: 1px solid var(--border);
+  }
+  .manual-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 10px;
+  }
+  .manual-row { display: flex; gap: 8px; }
+  .manual-input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-family: 'Space Mono', monospace;
+    font-size: 14px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .manual-input:focus { border-color: var(--accent); }
+  .manual-input::placeholder { color: var(--muted); }
+  .btn-manual {
+    background: var(--accent2);
+    color: #fff;
+    padding: 12px 16px;
+    border-radius: 10px;
+    border: none;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  /* Vault page */
+  .vault-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .vault-title { font-size: 18px; font-weight: 800; }
+
+  .search-bar {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-family: 'Syne', sans-serif;
+    font-size: 14px;
+    color: var(--text);
+    outline: none;
+    margin-bottom: 16px;
+    transition: border-color 0.2s;
+  }
+  .search-bar:focus { border-color: var(--accent); }
+  .search-bar::placeholder { color: var(--muted); }
+
+  .clear-all-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--danger);
+    border-radius: 9px;
+    padding: 6px 12px;
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .barcode-list { display: flex; flex-direction: column; gap: 10px; }
+
+  .barcode-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    animation: slideIn 0.25s ease;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .barcode-icon {
+    width: 40px;
+    height: 40px;
+    background: var(--surface2);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 20px;
+  }
+
+  .barcode-info { flex: 1; min-width: 0; }
+  .barcode-code {
+    font-family: 'Space Mono', monospace;
+    font-size: 14px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .barcode-meta {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+    display: flex;
+    gap: 8px;
+  }
+  .barcode-type-tag {
+    background: var(--surface2);
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: var(--accent2);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+  }
+
+  .del-btn {
+    width: 32px;
+    height: 32px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s;
+  }
+  .del-btn:active { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+  .empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+  }
+  .empty-icon { font-size: 48px; margin-bottom: 12px; }
+  .empty-title { font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+  .empty-sub { font-size: 13px; line-height: 1.5; }
+
+  /* Bottom nav */
+  nav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: rgba(10,10,15,0.95);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    display: flex;
+    padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  }
+  .nav-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-family: 'Syne', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    transition: color 0.2s;
+  }
+  .nav-item.active { color: var(--accent); }
+  .nav-icon { font-size: 22px; }
+
+  /* Dupe warning */
+  .dupe-note {
+    font-size: 12px;
+    color: var(--danger);
+    margin-top: 8px;
+    text-align: center;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Scan<span>Vault</span></div>
+  <div class="count-badge"><b id="count">0</b> saved</div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('scan')">📷 Scan</button>
+  <button class="tab" onclick="switchTab('vault')">🗃️ Vault</button>
+</div>
+
+<!-- SCAN PAGE -->
+<div class="page active" id="page-scan">
+  <div class="scanner-wrap" id="scanner-wrap">
+    <div id="interactive"></div>
+    <div class="scan-overlay">
+      <div class="scan-frame">
+        <div class="corner-bl"></div>
+        <div class="corner-br"></div>
+        <div class="scan-line" id="scan-line"></div>
+      </div>
+    </div>
+    <div class="scanner-status" id="scanner-status">Press Start to activate camera</div>
+    <div class="flash" id="flash"></div>
+  </div>
+
+  <button class="btn btn-accent" id="scan-btn" onclick="toggleScanner()">
+    <span id="scan-btn-icon">▶</span>
+    <span id="scan-btn-label">Start Scanner</span>
+  </button>
+
+  <div class="manual-section">
+    <div class="manual-label">Manual Entry</div>
+    <div class="manual-row">
+      <input class="manual-input" id="manual-input" type="text" inputmode="numeric" placeholder="Enter barcode number…" />
+      <button class="btn-manual" onclick="saveManual()">Add</button>
+    </div>
+    <div class="dupe-note" id="dupe-note">⚠️ This barcode is already saved!</div>
+  </div>
+</div>
+
+<!-- VAULT PAGE -->
+<div class="page" id="page-vault">
+  <div class="vault-header">
+    <div class="vault-title">Saved Barcodes</div>
+    <button class="clear-all-btn" onclick="clearAll()">Clear All</button>
+  </div>
+  <input class="search-bar" id="search-bar" type="text" placeholder="Search barcodes…" oninput="renderVault()" />
+  <div class="barcode-list" id="barcode-list"></div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <div>
+    <div class="toast-label">Barcode Detected</div>
+    <div class="toast-code" id="toast-code">—</div>
+    <div class="toast-type" id="toast-type">—</div>
+  </div>
+  <button class="toast-save" onclick="saveFromToast()">Save</button>
+</div>
+
+<nav>
+  <button class="nav-item active" id="nav-scan" onclick="switchTab('scan')">
+    <span class="nav-icon">📷</span>Scan
+  </button>
+  <button class="nav-item" id="nav-vault" onclick="switchTab('vault')">
+    <span class="nav-icon">🗃️</span>Vault
+  </button>
+</nav>
+
+<script>
+  // ─── State ───────────────────────────────────────────
+  let scanning = false;
+  let lastCode = null;
+  let lastType = null;
+  let toastTimer = null;
+
+  const STORAGE_KEY = 'scanvault_barcodes';
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+    catch { return []; }
+  }
+  function save(list) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    document.getElementById('count').textContent = list.length;
+  }
+
+  // ─── Tab switching ────────────────────────────────────
+  function switchTab(tab) {
+    ['scan','vault'].forEach(t => {
+      document.getElementById('page-' + t).classList.toggle('active', t === tab);
+      document.getElementById('nav-' + t).classList.toggle('active', t === tab);
+    });
+    document.querySelectorAll('.tab').forEach((el, i) => {
+      el.classList.toggle('active', (i === 0 && tab === 'scan') || (i === 1 && tab === 'vault'));
+    });
+    if (tab === 'vault') renderVault();
+  }
+
+  // ─── Scanner ──────────────────────────────────────────
+  function toggleScanner() {
+    if (scanning) stopScanner();
+    else startScanner();
+  }
+
+  function startScanner() {
+    document.getElementById('scanner-status').textContent = 'Starting camera…';
+    Quagga.init({
+      inputStream: {
+        name: 'Live',
+        type: 'LiveStream',
+        target: document.getElementById('interactive'),
+        constraints: {
+          facingMode: 'environment',
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      },
+      decoder: {
+        readers: ['ean_reader','ean_8_reader','upc_reader','upc_e_reader',
+                  'code_128_reader','code_39_reader','code_93_reader','codabar_reader','i2of5_reader']
+      },
+      locate: true
+    }, err => {
+      if (err) {
+        document.getElementById('scanner-status').textContent = 'Camera error: ' + err.message;
+        return;
+      }
+      Quagga.start();
+      scanning = true;
+      document.getElementById('scan-btn-label').textContent = 'Stop Scanner';
+      document.getElementById('scan-btn-icon').textContent = '⏹';
+      document.getElementById('scan-btn').classList.add('scanning');
+      document.getElementById('scanner-status').textContent = 'Aim at a barcode…';
+      document.getElementById('scan-line').style.display = 'block';
+    });
+
+    Quagga.offDetected();
+    Quagga.onDetected(result => {
+      const code = result.codeResult.code;
+      const type = result.codeResult.format;
+      if (code === lastCode) return;
+      lastCode = code;
+      lastType = type;
+      triggerFlash();
+      showToast(code, type);
+    });
+  }
+
+  function stopScanner() {
+    Quagga.stop();
+    scanning = false;
+    lastCode = null;
+    document.getElementById('scan-btn-label').textContent = 'Start Scanner';
+    document.getElementById('scan-btn-icon').textContent = '▶';
+    document.getElementById('scan-btn').classList.remove('scanning');
+    document.getElementById('scanner-status').textContent = 'Press Start to activate camera';
+  }
+
+  function triggerFlash() {
+    const flash = document.getElementById('flash');
+    flash.classList.add('show');
+    setTimeout(() => flash.classList.remove('show'), 150);
+  }
+
+  // ─── Toast ────────────────────────────────────────────
+  function showToast(code, type) {
+    document.getElementById('toast-code').textContent = code;
+    document.getElementById('toast-type').textContent = formatType(type);
+    document.getElementById('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 6000);
+  }
+
+  function hideToast() {
+    document.getElementById('toast').classList.remove('show');
+  }
+
+  function saveFromToast() {
+    if (lastCode) addBarcode(lastCode, lastType);
+    hideToast();
+    lastCode = null;
+  }
+
+  // ─── Data ─────────────────────────────────────────────
+  function addBarcode(code, type) {
+    const list = load();
+    const exists = list.some(b => b.code === code);
+    if (exists) {
+      showDupe();
+      return false;
+    }
+    list.unshift({ code, type: type || 'manual', date: Date.now() });
+    save(list);
+    renderVault();
+    return true;
+  }
+
+  function deleteBarcode(code) {
+    const list = load().filter(b => b.code !== code);
+    save(list);
+    renderVault();
+  }
+
+  function clearAll() {
+    if (!confirm('Delete all saved barcodes?')) return;
+    save([]);
+    renderVault();
+  }
+
+  function saveManual() {
+    const input = document.getElementById('manual-input');
+    const val = input.value.trim();
+    if (!val) return;
+    const ok = addBarcode(val, 'manual');
+    if (ok) input.value = '';
+  }
+
+  function showDupe() {
+    const el = document.getElementById('dupe-note');
+    el.style.display = 'block';
+    setTimeout(() => el.style.display = 'none', 3000);
+  }
+
+  // ─── Render Vault ─────────────────────────────────────
+  function renderVault() {
+    const list = load();
+    const q = document.getElementById('search-bar').value.toLowerCase();
+    const filtered = q ? list.filter(b => b.code.toLowerCase().includes(q)) : list;
+    const container = document.getElementById('barcode-list');
+
+    if (filtered.length === 0) {
+      container.innerHTML = `<div class="empty-state">
+        <div class="empty-icon">${list.length === 0 ? '📭' : '🔍'}</div>
+        <div class="empty-title">${list.length === 0 ? 'No barcodes yet' : 'No results'}</div>
+        <div class="empty-sub">${list.length === 0 ? 'Scan or manually enter a barcode to get started.' : 'Try a different search term.'}</div>
+      </div>`;
+      return;
+    }
+
+    container.innerHTML = filtered.map(b => `
+      <div class="barcode-item">
+        <div class="barcode-icon">${typeIcon(b.type)}</div>
+        <div class="barcode-info">
+          <div class="barcode-code">${b.code}</div>
+          <div class="barcode-meta">
+            <span class="barcode-type-tag">${formatType(b.type)}</span>
+            <span>${timeAgo(b.date)}</span>
+          </div>
+        </div>
+        <button class="del-btn" onclick="deleteBarcode('${b.code.replace(/'/g,"\\'")}')">✕</button>
+      </div>
+    `).join('');
+  }
+
+  function formatType(t) {
+    const map = {
+      ean_reader: 'EAN-13', ean_8_reader: 'EAN-8',
+      upc_reader: 'UPC-A', upc_e_reader: 'UPC-E',
+      code_128_reader: 'Code 128', code_39_reader: 'Code 39',
+      code_93_reader: 'Code 93', codabar_reader: 'Codabar',
+      i2of5_reader: 'ITF', manual: 'Manual'
+    };
+    return map[t] || t || 'Unknown';
+  }
+
+  function typeIcon(t) {
+    if (t === 'manual') return '✏️';
+    if (t?.includes('ean') || t?.includes('upc')) return '🛒';
+    return '📊';
+  }
+
+  function timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s/60) + 'm ago';
+    if (s < 86400) return Math.floor(s/3600) + 'h ago';
+    return Math.floor(s/86400) + 'd ago';
+  }
+
+  // ─── Init ─────────────────────────────────────────────
+  document.getElementById('count').textContent = load().length;
+
+  document.getElementById('manual-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') saveManual();
+  });
+</script>
+</body>
+</html>
